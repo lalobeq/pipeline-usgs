@@ -34,6 +34,10 @@ class MissingStateError(RuntimeError):
     """An incremental run needs the state that a backfill creates."""
 
 
+class ScopeGapError(ValueError):
+    """A backfill would leave origin times between it and the loaded data uncovered."""
+
+
 @dataclass(frozen=True)
 class RunSummary:
     write: WriteResult
@@ -50,18 +54,27 @@ def run_backfill(
 ) -> RunSummary:
     """Load every event with origin time in [start, end].
 
-    Creates the watermark when there is none (all updates before this run started are covered
-    for the backfilled range) and widens `origin_start`. It never moves an existing watermark:
-    events outside this range may still have updates after it that no run has fetched yet.
+    On first use, creates the watermark at min(run start, end). Events with origin up to `end`
+    are captured as of the run start; an event with origin after `end` was necessarily updated
+    after `end` (it cannot be published before it happens), so incremental runs pick it up.
+
+    Later backfills only widen `origin_start`, and must reach the current scope so they leave no
+    gap. They never move the watermark: events outside the backfilled range may have updates
+    after it that no run has fetched yet.
     """
     run_started_at = run_started_at or datetime.now(UTC)
     state = load_state(data_dir / STATE_FILE)
+    if state is not None and end < state.origin_start:
+        raise ScopeGapError(
+            f"Backfill ends at {end} but loaded data starts at {state.origin_start}; "
+            "extend --end to reach it so no gap is left."
+        )
 
     results = fetch_events(client, start=start, end=end)
     write = write_raw(results, data_dir / RAW_SUBDIR, ingested_at=run_started_at)
 
     if state is None:
-        new_state = IngestionState(watermark=run_started_at, origin_start=start)
+        new_state = IngestionState(watermark=min(run_started_at, end), origin_start=start)
     else:
         new_state = replace(state, origin_start=min(state.origin_start, start))
     save_state(data_dir / STATE_FILE, new_state)

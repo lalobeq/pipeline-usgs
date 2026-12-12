@@ -11,7 +11,13 @@ from pathlib import Path
 import httpx
 
 from ingest.client import UsgsApiError, UsgsClient
-from ingest.pipeline import DEFAULT_LOOKBACK, MissingStateError, run_backfill, run_incremental
+from ingest.pipeline import (
+    DEFAULT_LOOKBACK,
+    MissingStateError,
+    ScopeGapError,
+    run_backfill,
+    run_incremental,
+)
 from ingest.raw_writer import SchemaError
 
 log = logging.getLogger("ingest")
@@ -79,7 +85,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     lookback=timedelta(minutes=args.lookback_minutes),
                     updated_after=args.updated_after,
                 )
-    except (MissingStateError, UsgsApiError, SchemaError, httpx.TransportError) as exc:
+    except (
+        MissingStateError,
+        ScopeGapError,
+        UsgsApiError,
+        SchemaError,
+        httpx.TransportError,
+    ) as exc:
         log.error("%s failed: %s", args.command, exc)
         return 1
 

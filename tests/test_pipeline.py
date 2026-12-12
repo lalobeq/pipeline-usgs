@@ -12,6 +12,7 @@ from ingest.pipeline import (
     RAW_SUBDIR,
     STATE_FILE,
     MissingStateError,
+    ScopeGapError,
     run_backfill,
     run_incremental,
 )
@@ -33,7 +34,7 @@ def backfill_september_to_december(client: UsgsClient, data_dir: Path):
 
 
 class TestBackfill:
-    def test_loads_events_in_origin_range_and_creates_state(
+    def test_loads_events_in_origin_range_and_creates_state_at_end_of_range(
         self, client: UsgsClient, fake_usgs: FakeUsgs, tmp_path: Path
     ):
         fake_usgs.features = [
@@ -46,8 +47,36 @@ class TestBackfill:
         assert summary.write.written == 1
         assert {key[0] for key in existing_versions(tmp_path / RAW_SUBDIR)} == {"us_in"}
         assert load_state(tmp_path / STATE_FILE) == IngestionState(
-            watermark=BACKFILL_RUN, origin_start=utc("2026-09-01T00:00:00")
+            watermark=utc("2026-12-10T00:00:00"), origin_start=utc("2026-09-01T00:00:00")
         )
+
+    def test_watermark_is_run_start_when_range_ends_in_the_future(
+        self, client: UsgsClient, tmp_path: Path
+    ):
+        summary = run_backfill(
+            client,
+            tmp_path,
+            start=utc("2026-12-01T00:00:00"),
+            end=utc("2026-12-31T00:00:00"),
+            run_started_at=BACKFILL_RUN,
+        )
+
+        assert summary.state.watermark == BACKFILL_RUN
+
+    def test_rejects_backfill_that_would_leave_a_gap(
+        self, client: UsgsClient, fake_usgs: FakeUsgs, tmp_path: Path
+    ):
+        backfill_september_to_december(client, tmp_path)
+
+        with pytest.raises(ScopeGapError, match="no gap"):
+            run_backfill(
+                client,
+                tmp_path,
+                start=utc("2026-07-01T00:00:00"),
+                end=utc("2026-07-31T00:00:00"),
+                run_started_at=INCREMENTAL_RUN,
+            )
+        assert load_state(tmp_path / STATE_FILE).origin_start == utc("2026-09-01T00:00:00")
 
     def test_keeps_existing_watermark_and_widens_origin_start(
         self, client: UsgsClient, tmp_path: Path
@@ -80,9 +109,25 @@ class TestIncremental:
         )
 
         params = fake_usgs.requests[0].url.params
-        assert params["updatedafter"] == "2026-12-10T05:30:00"
+        assert params["updatedafter"] == "2026-12-09T23:30:00"
         assert params["starttime"] == "2026-09-01T00:00:00"
         assert params["endtime"] == "2026-12-11T06:00:00"
+
+    def test_first_incremental_covers_events_between_backfill_end_and_run_start(
+        self, client: UsgsClient, fake_usgs: FakeUsgs, tmp_path: Path
+    ):
+        # Regression: found against the live API. The backfill ends at 00:00 but runs at 06:00;
+        # an event at 03:00, last updated at 03:05, is in neither the backfill nor an
+        # incremental that only looks one hour before the backfill's run start.
+        fake_usgs.features = [
+            make_feature("us_gap", time="2026-12-10T03:00:00", updated="2026-12-10T03:05:00")
+        ]
+        backfill_september_to_december(client, tmp_path)
+
+        summary = run_incremental(client, tmp_path, run_started_at=INCREMENTAL_RUN)
+
+        assert summary.write.written == 1
+        assert {key[0] for key in existing_versions(tmp_path / RAW_SUBDIR)} == {"us_gap"}
 
     def test_captures_new_events_and_revisions_of_old_ones(
         self, client: UsgsClient, fake_usgs: FakeUsgs, tmp_path: Path
