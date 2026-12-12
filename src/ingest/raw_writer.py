@@ -154,8 +154,9 @@ def existing_versions(raw_dir: Path) -> set[tuple[str, int | None]]:
 
 
 def _is_deleted_without_id(feature: dict[str, Any]) -> bool:
-    # Observed in live data (Dec 2026): ~1% of deleted events come back with id "" and no
-    # net/code/ids. A deletion with no identity cannot be applied to any event, so it is dropped.
+    # Observed in live data (Dec 2026): part of the deleted events (1% to 22% depending on the
+    # window) come back with id "" and no net/code/ids. A deletion with no identity cannot be
+    # applied to any event, so it is dropped.
     # A non-deleted event without id is still a contract violation (see _version_key).
     status = (feature.get("properties") or {}).get("status")
     return not feature.get("id") and status == "deleted"
