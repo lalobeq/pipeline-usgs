@@ -91,6 +91,7 @@ class WriteResult:
     received: int
     written: int
     path: Path | None
+    skipped_without_id: int = 0
 
 
 def write_raw(results: Iterable[QueryResult], raw_dir: Path, ingested_at: datetime) -> WriteResult:
@@ -106,10 +107,14 @@ def write_raw(results: Iterable[QueryResult], raw_dir: Path, ingested_at: dateti
     seen = existing_versions(raw_dir)
     rows: list[dict[str, Any]] = []
     received = 0
+    skipped = 0
     unknown: set[str] = set()
     for result in results:
         for feature in result.features:
             received += 1
+            if _is_deleted_without_id(feature):
+                skipped += 1
+                continue
             key = _version_key(feature)
             if key in seen:
                 continue
@@ -117,12 +122,14 @@ def write_raw(results: Iterable[QueryResult], raw_dir: Path, ingested_at: dateti
             rows.append(_to_row(feature, result.source_url, ingested_at))
             unknown |= set(feature.get("properties") or {}) - KNOWN_PROPERTIES
 
+    if skipped:
+        log.warning("Skipped %d deleted events without an id", skipped)
     if unknown:
         # The fields are still preserved in feature_json; the typed columns just don't have them.
         log.warning("Unknown properties (kept only in feature_json): %s", sorted(unknown))
     if not rows:
         log.info("Received %d events, no new versions to write", received)
-        return WriteResult(received=received, written=0, path=None)
+        return WriteResult(received=received, written=0, path=None, skipped_without_id=skipped)
 
     table = pa.Table.from_pylist(rows, schema=RAW_SCHEMA)
     path = (
@@ -132,7 +139,7 @@ def write_raw(results: Iterable[QueryResult], raw_dir: Path, ingested_at: dateti
     )
     _write_atomically(table, path)
     log.info("Received %d events, wrote %d new versions to %s", received, len(rows), path)
-    return WriteResult(received=received, written=len(rows), path=path)
+    return WriteResult(received=received, written=len(rows), path=path, skipped_without_id=skipped)
 
 
 def existing_versions(raw_dir: Path) -> set[tuple[str, int | None]]:
@@ -144,6 +151,14 @@ def existing_versions(raw_dir: Path) -> set[tuple[str, int | None]]:
         columns=["id", "updated"]
     )
     return set(zip(table["id"].to_pylist(), table["updated"].to_pylist(), strict=True))
+
+
+def _is_deleted_without_id(feature: dict[str, Any]) -> bool:
+    # Observed in live data (Dec 2026): ~1% of deleted events come back with id "" and no
+    # net/code/ids. A deletion with no identity cannot be applied to any event, so it is dropped.
+    # A non-deleted event without id is still a contract violation (see _version_key).
+    status = (feature.get("properties") or {}).get("status")
+    return not feature.get("id") and status == "deleted"
 
 
 def _version_key(feature: dict[str, Any]) -> tuple[str, int | None]:

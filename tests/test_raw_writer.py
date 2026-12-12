@@ -86,12 +86,21 @@ class TestColumns:
             write_raw(batch(make_feature("us1", felt=2.5)), tmp_path, INGESTED_AT)
         assert parquet_files(tmp_path) == []
 
-    def test_rejects_features_without_id(self, tmp_path: Path):
+    def test_rejects_non_deleted_features_without_id(self, tmp_path: Path):
         feature = make_feature("us1")
         del feature["id"]
 
         with pytest.raises(SchemaError, match="without id"):
             write_raw(batch(feature), tmp_path, INGESTED_AT)
+
+    def test_skips_deleted_features_with_empty_id(self, tmp_path: Path):
+        # Shape seen in live responses: deleted, id "", and no net/code/ids to identify it.
+        anonymous = make_feature("", status="deleted", net=None, code=None, ids=None)
+
+        result = write_raw(batch(anonymous, make_feature("us1")), tmp_path, INGESTED_AT)
+
+        assert (result.received, result.written, result.skipped_without_id) == (2, 1, 1)
+        assert {key[0] for key in existing_versions(tmp_path)} == {"us1"}
 
     def test_warns_about_unknown_properties_and_keeps_them_in_json(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
