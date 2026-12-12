@@ -1,0 +1,20 @@
+# Personal working notes (not part of the project)
+initial-prompt.md
+
+# Local data: raw Parquet, warehouse files, ingestion state
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
