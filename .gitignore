@@ -18,3 +18,9 @@ build/
 .DS_Store
 .vscode/
 .idea/
+
+# dbt build artifacts
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml

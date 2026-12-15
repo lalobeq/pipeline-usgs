@@ -1,0 +1,8 @@
+# No secrets here: DuckDB is a local file. The path is relative to this file.
+usgs_quake:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('USGS_DATA_DIR', '../data') }}/warehouse.duckdb"
+      threads: 4

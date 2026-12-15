@@ -1,0 +1,113 @@
+alias,region,country,is_us_state
+AK,Alaska,United States,true
+AL,Alabama,United States,true
+AR,Arkansas,United States,true
+AS,American Samoa,United States,false
+AZ,Arizona,United States,true
+Alabama,Alabama,United States,true
+Alaska,Alaska,United States,true
+American Samoa,American Samoa,United States,false
+Arizona,Arizona,United States,true
+Arkansas,Arkansas,United States,true
+CA,California,United States,true
+CO,Colorado,United States,true
+CT,Connecticut,United States,true
+California,California,United States,true
+Colorado,Colorado,United States,true
+Connecticut,Connecticut,United States,true
+DE,Delaware,United States,true
+Delaware,Delaware,United States,true
+FL,Florida,United States,true
+Florida,Florida,United States,true
+GA,Georgia,United States,true
+GU,Guam,United States,false
+Georgia,Georgia,United States,true
+Guam,Guam,United States,false
+HI,Hawaii,United States,true
+Hawaii,Hawaii,United States,true
+IA,Iowa,United States,true
+ID,Idaho,United States,true
+IL,Illinois,United States,true
+IN,Indiana,United States,true
+Idaho,Idaho,United States,true
+Illinois,Illinois,United States,true
+Indiana,Indiana,United States,true
+Iowa,Iowa,United States,true
+KS,Kansas,United States,true
+KY,Kentucky,United States,true
+Kansas,Kansas,United States,true
+Kentucky,Kentucky,United States,true
+LA,Louisiana,United States,true
+Louisiana,Louisiana,United States,true
+MA,Massachusetts,United States,true
+MD,Maryland,United States,true
+ME,Maine,United States,true
+MI,Michigan,United States,true
+MN,Minnesota,United States,true
+MO,Missouri,United States,true
+MP,Northern Mariana Islands,United States,false
+MS,Mississippi,United States,true
+MT,Montana,United States,true
+MX,Mexico,Mexico,false
+Maine,Maine,United States,true
+Maryland,Maryland,United States,true
+Massachusetts,Massachusetts,United States,true
+Mexico,Mexico,Mexico,false
+Michigan,Michigan,United States,true
+Minnesota,Minnesota,United States,true
+Mississippi,Mississippi,United States,true
+Missouri,Missouri,United States,true
+Montana,Montana,United States,true
+NC,North Carolina,United States,true
+ND,North Dakota,United States,true
+NE,Nebraska,United States,true
+NH,New Hampshire,United States,true
+NJ,New Jersey,United States,true
+NM,New Mexico,United States,true
+NV,Nevada,United States,true
+NY,New York,United States,true
+Nebraska,Nebraska,United States,true
+Nevada,Nevada,United States,true
+New Hampshire,New Hampshire,United States,true
+New Jersey,New Jersey,United States,true
+New Mexico,New Mexico,United States,true
+New York,New York,United States,true
+North Carolina,North Carolina,United States,true
+North Dakota,North Dakota,United States,true
+Northern Mariana Islands,Northern Mariana Islands,United States,false
+OH,Ohio,United States,true
+OK,Oklahoma,United States,true
+OR,Oregon,United States,true
+Ohio,Ohio,United States,true
+Oklahoma,Oklahoma,United States,true
+Oregon,Oregon,United States,true
+PA,Pennsylvania,United States,true
+PR,Puerto Rico,United States,false
+Pennsylvania,Pennsylvania,United States,true
+Puerto Rico,Puerto Rico,United States,false
+RI,Rhode Island,United States,true
+Rhode Island,Rhode Island,United States,true
+SC,South Carolina,United States,true
+SD,South Dakota,United States,true
+South Carolina,South Carolina,United States,true
+South Dakota,South Dakota,United States,true
+TN,Tennessee,United States,true
+TX,Texas,United States,true
+Tennessee,Tennessee,United States,true
+Texas,Texas,United States,true
+U.S. Virgin Islands,U.S. Virgin Islands,United States,false
+UT,Utah,United States,true
+Utah,Utah,United States,true
+VA,Virginia,United States,true
+VI,U.S. Virgin Islands,United States,false
+VT,Vermont,United States,true
+Vermont,Vermont,United States,true
+Virginia,Virginia,United States,true
+WA,Washington,United States,true
+WI,Wisconsin,United States,true
+WV,West Virginia,United States,true
+WY,Wyoming,United States,true
+Washington,Washington,United States,true
+West Virginia,West Virginia,United States,true
+Wisconsin,Wisconsin,United States,true
+Wyoming,Wyoming,United States,true

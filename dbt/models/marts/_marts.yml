@@ -1,0 +1,68 @@
+models:
+  - name: dim_region
+    description: One row per region in fct_earthquakes, with its country where known.
+    columns:
+      - name: region
+        data_tests:
+          - unique
+          - not_null
+      - name: country
+        description: Filled only for regions the region_aliases seed knows (US, Mexico).
+      - name: is_us_state
+        data_tests:
+          - not_null
+
+  - name: mart_daily_activity
+    description: >
+      Current earthquakes (is_current, event_type = earthquake) per UTC day and region.
+      Rebuilt in full on every run.
+    columns:
+      - name: activity_date
+        data_tests:
+          - not_null
+      - name: region
+        data_tests:
+          - not_null
+      - name: event_count
+        data_tests:
+          - not_null
+      - name: event_count_m45_plus
+        description: Use this to compare regions; catalog completeness varies by region.
+
+  - name: mx_earthquakes
+    description: Current earthquakes whose normalized region is Mexico.
+    columns:
+      - name: event_id
+        data_tests:
+          - unique
+          - not_null
+
+unit_tests:
+  - name: mart_counts_only_live_earthquakes_per_day_and_region
+    model: mart_daily_activity
+    given:
+      - input: ref('fct_earthquakes')
+        rows:
+          - {event_id: a, origin_time_utc: "2026-12-03 01:00:00", region: Mexico, magnitude: 4.3, event_type: earthquake, is_current: true}
+          - {event_id: b, origin_time_utc: "2026-12-03 23:59:59", region: Mexico, magnitude: 4.7, event_type: earthquake, is_current: true}
+          - {event_id: c, origin_time_utc: "2026-12-03 12:00:00", region: Mexico, magnitude: 6.0, event_type: earthquake, is_current: false}
+          - {event_id: d, origin_time_utc: "2026-12-03 12:00:00", region: Mexico, magnitude: null, event_type: earthquake, is_current: false}
+          - {event_id: e, origin_time_utc: "2026-12-03 12:00:00", region: Mexico, magnitude: 2.1, event_type: quarry blast, is_current: true}
+          - {event_id: f, origin_time_utc: "2026-12-04 00:00:01", region: Mexico, magnitude: 3.0, event_type: earthquake, is_current: true}
+    expect:
+      rows:
+        - {activity_date: 2026-12-03, region: Mexico, event_count: 2, event_count_m45_plus: 1, max_magnitude: 4.7, avg_magnitude: 4.5}
+        - {activity_date: 2026-12-04, region: Mexico, event_count: 1, event_count_m45_plus: 0, max_magnitude: 3.0, avg_magnitude: 3.0}
+
+  - name: mx_view_excludes_new_mexico_and_non_live_events
+    model: mx_earthquakes
+    given:
+      - input: ref('fct_earthquakes')
+        rows:
+          - {event_id: mx_live, region: Mexico, event_type: earthquake, is_current: true}
+          - {event_id: new_mexico, region: New Mexico, event_type: earthquake, is_current: true}
+          - {event_id: mx_deleted, region: Mexico, event_type: earthquake, is_current: false}
+          - {event_id: mx_blast, region: Mexico, event_type: quarry blast, is_current: true}
+    expect:
+      rows:
+        - {event_id: mx_live}

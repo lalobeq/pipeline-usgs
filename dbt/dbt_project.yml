@@ -1,0 +1,39 @@
+name: usgs_quake
+version: "0.1.0"
+profile: usgs_quake
+
+# Run dbt from this directory (`cd dbt && uv run dbt build`): the raw Parquet path in the source
+# is resolved by DuckDB relative to the working directory. Set USGS_DATA_DIR to an absolute
+# path to run from anywhere else.
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "logs"]
+
+on-run-start:
+  - "{{ register_raw_events() }}"
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  # Days of overlap re-merged on each incremental run of fct_earthquakes.
+  fct_lookback_days: 3
+
+models:
+  usgs_quake:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table
+
+seeds:
+  usgs_quake:
+    region_aliases:
+      +column_types:
+        alias: varchar
+        region: varchar
+        country: varchar
+        is_us_state: boolean
