@@ -1,0 +1,27 @@
+sources:
+  - name: usgs
+    description: >
+      Append-only raw layer written by the ingest package: one row per event *version*,
+      keyed by (id, updated), partitioned by ingestion date. Read in place; never copied.
+    config:
+      external_location: >-
+        read_parquet('{{ env_var("USGS_DATA_DIR", "../data") }}/raw/usgs_events/*/*.parquet',
+        hive_partitioning = true)
+      loaded_at_field: ingested_at
+      freshness:
+        # Ingestion runs daily: warn after a missed run, fail after two.
+        warn_after: {count: 26, period: hour}
+        error_after: {count: 50, period: hour}
+    tables:
+      - name: raw_events
+        description: Every event version the ingestion has seen, with the API's own field names.
+        columns:
+          - name: id
+            data_tests:
+              - not_null
+          - name: updated
+            data_tests:
+              - not_null
+          - name: ingested_at
+            data_tests:
+              - not_null

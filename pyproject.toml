@@ -16,6 +16,11 @@ usgs-ingest = "ingest.cli:main"
 requires = ["uv_build>=0.11.16,<0.12"]
 build-backend = "uv_build"
 
+[tool.uv]
+# `uv sync` installs the dbt toolchain too; it is a separate group because the ingest
+# package never imports dbt.
+default-groups = ["dev", "dbt"]
+
 [tool.uv.build-backend]
 module-name = "ingest"
 
@@ -31,6 +36,11 @@ select = ["E", "F", "I", "UP", "B"]
 testpaths = ["tests"]
 
 [dependency-groups]
+dbt = [
+    "dbt-core>=1.11,<1.12",
+    "dbt-duckdb>=1.11.1,<1.12",
+    "duckdb>=1.5,<2",
+]
 dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",
