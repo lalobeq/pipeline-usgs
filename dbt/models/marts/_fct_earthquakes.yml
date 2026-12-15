@@ -2,9 +2,8 @@ models:
   - name: fct_earthquakes
     description: >
       One row per event, current as of the latest ingestion. Incremental merge on event_id:
-      revisions overwrite the row, older versions arriving late are ignored. Deleted events and
-      association stubs are kept and flagged; filter them out when counting earthquakes
-      (`not is_deleted and not is_association_stub`).
+      revisions overwrite the row, older versions arriving late are ignored. Deleted, stub and
+      superseded events are kept and flagged; count earthquakes with `where is_current`.
     columns:
       - name: event_id
         data_tests:
@@ -17,6 +16,11 @@ models:
         description: >
           Normalized region: text after the last comma of place, mapped through the
           region_aliases seed (CA -> California, MX -> Mexico). Null when place is null.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_region')
+                field: region
 
 unit_tests:
   - name: fct_normalizes_regions_and_disambiguates_georgia
@@ -50,7 +54,7 @@ unit_tests:
 
   - name: fct_incremental_run_only_reads_recently_ingested_events
     model: fct_earthquakes
-    description: With the default 3-day lookback, versions ingested before max - 3 days are skipped.
+    description: With the default 3-day lookback, events changed before max - 3 days are skipped.
     overrides:
       macros:
         is_incremental: true
@@ -58,15 +62,18 @@ unit_tests:
       - input: this
         format: sql
         rows: |
-          select timestamp '2026-12-10 06:00:00' as ingested_at_utc
+          select timestamp '2026-12-10 06:00:00' as last_changed_at_utc
       - input: ref('stg_earthquakes')
         rows:
-          - {event_id: old, ingested_at_utc: "2026-12-01 06:00:00"}
-          - {event_id: in_lookback, ingested_at_utc: "2026-12-08 06:00:00"}
-          - {event_id: new, ingested_at_utc: "2026-12-11 06:00:00"}
+          - {event_id: old, last_changed_at_utc: "2026-12-01 06:00:00"}
+          - {event_id: in_lookback, last_changed_at_utc: "2026-12-08 06:00:00"}
+          - {event_id: new, last_changed_at_utc: "2026-12-11 06:00:00"}
+          # Its own version is old, but the event that superseded it arrived recently.
+          - {event_id: superseded, ingested_at_utc: "2026-12-01 06:00:00", last_changed_at_utc: "2026-12-11 06:00:00"}
       - input: ref('region_aliases')
         rows: []
     expect:
       rows:
         - {event_id: in_lookback}
         - {event_id: new}
+        - {event_id: superseded}

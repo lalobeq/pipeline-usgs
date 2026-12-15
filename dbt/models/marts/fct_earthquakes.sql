@@ -10,23 +10,27 @@
 
 -- One row per event, kept current by merging recently ingested versions into the table.
 --
--- Deleted events and association stubs stay here, flagged. An incremental model only touches
--- the rows it receives: filtering deletions out here would leave the previous, live version of
--- a deleted event in the table forever. Models that read this table filter instead.
+-- Deleted, stub and superseded events stay here, flagged (is_current is false). An incremental
+-- model only touches the rows it receives: filtering them out here would leave the previous,
+-- live version of such an event in the table forever. Models that read this table filter on
+-- is_current instead.
 --
 -- merge_update_condition: a version only overwrites an older or equal one, so a stale version
 -- arriving late (for example from a backfill) cannot replace a newer one. With >= instead of >,
--- re-running rewrites identical values and the result stays the same.
+-- re-running rewrites identical values, and a superseded event (same version, new flags)
+-- still gets updated.
 
 with events as (
 
     select * from {{ ref('stg_earthquakes') }}
 
     {% if is_incremental() %}
-    -- Re-merge everything that reached the raw layer since a few days before the newest row
-    -- already here. The merge is idempotent, so the overlap is free and covers reruns.
-    where ingested_at_utc >= (
-        select coalesce(max(ingested_at_utc), timestamp '1900-01-01')
+    -- Re-merge every event changed since a few days before the newest change already here.
+    -- last_changed_at_utc, not ingested_at_utc: a superseded event never gets a new version of
+    -- its own, only the event that replaced it does. The merge is idempotent, so the overlap
+    -- is free and covers reruns.
+    where last_changed_at_utc >= (
+        select coalesce(max(last_changed_at_utc), timestamp '1900-01-01')
             - interval '{{ var("fct_lookback_days") }} days'
         from {{ this }}
     )
@@ -61,9 +65,12 @@ select
     origin_time_utc,
     updated_at_utc,
     ingested_at_utc,
+    last_changed_at_utc,
     status,
+    is_current,
     is_deleted,
     is_association_stub,
+    superseded_by_event_id,
     event_type,
     magnitude,
     mag_type,

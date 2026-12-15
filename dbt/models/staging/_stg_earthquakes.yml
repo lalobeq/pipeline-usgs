@@ -36,6 +36,22 @@ models:
         description: >
           Secondary id left behind when USGS associated two networks' detections into one
           event. Null status, time and magnitude; the preferred event carries the data.
+      - name: superseded_by_event_id
+        description: >
+          The newer live event that lists this id in its `ids` field. USGS retires an id when it
+          changes an event's preferred id, without a deletion or a new version.
+      - name: is_current
+        description: >
+          Live and still the preferred id of its earthquake: not deleted, not a stub, not
+          superseded. Count earthquakes with this flag.
+        data_tests:
+          - not_null
+      - name: last_changed_at_utc
+        description: >
+          Latest ingestion that affects this row: its own version or the event that superseded
+          it. Incremental models filter on this column.
+        data_tests:
+          - not_null
       - name: magnitude
         data_tests:
           - accepted_range:
@@ -70,9 +86,9 @@ unit_tests:
     given:
       - input: source('usgs', 'raw_events')
         rows:
-          - {id: us1, updated: 1000, ingested_at: "2026-12-01 06:00:00", status: automatic, mag: 4.3}
-          - {id: us1, updated: 3000, ingested_at: "2026-12-03 06:00:00", status: reviewed, mag: 4.6}
-          - {id: us1, updated: 2000, ingested_at: "2026-12-02 06:00:00", status: reviewed, mag: 4.5}
+          - {id: us1, updated: 1000, ingested_at: "2026-12-01 06:00:00+00:00", status: automatic, mag: 4.3}
+          - {id: us1, updated: 3000, ingested_at: "2026-12-03 06:00:00+00:00", status: reviewed, mag: 4.6}
+          - {id: us1, updated: 2000, ingested_at: "2026-12-02 06:00:00+00:00", status: reviewed, mag: 4.5}
     expect:
       rows:
         - {event_id: us1, status: reviewed, magnitude: 4.6}
@@ -82,24 +98,41 @@ unit_tests:
     given:
       - input: source('usgs', 'raw_events')
         rows:
-          - {id: us1, updated: 1000, ingested_at: "2026-12-01 06:00:00", status: reviewed}
-          - {id: nc1, updated: 1000, ingested_at: "2026-12-01 06:00:00", status: deleted}
-          - {id: aka1, updated: 1000, ingested_at: "2026-12-01 06:00:00", status: null}
+          - {id: us1, updated: 1000, ingested_at: "2026-12-01 06:00:00+00:00", status: reviewed}
+          - {id: nc1, updated: 1000, ingested_at: "2026-12-01 06:00:00+00:00", status: deleted}
+          - {id: aka1, updated: 1000, ingested_at: "2026-12-01 06:00:00+00:00", status: null}
     expect:
       rows:
-        - {event_id: us1, is_deleted: false, is_association_stub: false}
-        - {event_id: nc1, is_deleted: true, is_association_stub: false}
-        - {event_id: aka1, is_deleted: false, is_association_stub: true}
+        - {event_id: us1, is_deleted: false, is_association_stub: false, is_current: true}
+        - {event_id: nc1, is_deleted: true, is_association_stub: false, is_current: false}
+        - {event_id: aka1, is_deleted: false, is_association_stub: true, is_current: false}
+
+  - name: stg_marks_an_id_superseded_when_a_newer_event_lists_it
+    model: stg_earthquakes
+    description: >
+      Shape seen live: aka2026xsdzxo was live, then USGS made us6000uerp the preferred id and
+      the old id simply stopped appearing in the API.
+    given:
+      - input: source('usgs', 'raw_events')
+        rows:
+          - {id: aka_old, updated: 1000, ingested_at: "2026-12-12 03:00:00+00:00", status: reviewed, ids: ",aka_old,"}
+          - {id: us_new, updated: 2000, ingested_at: "2026-12-15 03:00:00+00:00", status: reviewed, ids: ",aka_old,us_new,"}
+          - {id: other, updated: 3000, ingested_at: "2026-12-15 03:00:00+00:00", status: reviewed, ids: ",other,"}
+    expect:
+      rows:
+        - {event_id: aka_old, superseded_by_event_id: us_new, is_current: false, last_changed_at_utc: "2026-12-15 03:00:00"}
+        - {event_id: us_new, superseded_by_event_id: null, is_current: true, last_changed_at_utc: "2026-12-15 03:00:00"}
+        - {event_id: other, superseded_by_event_id: null, is_current: true, last_changed_at_utc: "2026-12-15 03:00:00"}
 
   - name: stg_extracts_the_region_after_the_last_comma
     model: stg_earthquakes
     given:
       - input: source('usgs', 'raw_events')
         rows:
-          - {id: e1, updated: 1, ingested_at: "2026-12-01 06:00:00", place: "7 km NW of The Geysers, CA"}
-          - {id: e2, updated: 1, ingested_at: "2026-12-01 06:00:00", place: "19 km NW of Progreso, B.C., MX"}
-          - {id: e3, updated: 1, ingested_at: "2026-12-01 06:00:00", place: "Mid-Indian Ridge"}
-          - {id: e4, updated: 1, ingested_at: "2026-12-01 06:00:00", place: null}
+          - {id: e1, updated: 1, ingested_at: "2026-12-01 06:00:00+00:00", place: "7 km NW of The Geysers, CA"}
+          - {id: e2, updated: 1, ingested_at: "2026-12-01 06:00:00+00:00", place: "19 km NW of Progreso, B.C., MX"}
+          - {id: e3, updated: 1, ingested_at: "2026-12-01 06:00:00+00:00", place: "Mid-Indian Ridge"}
+          - {id: e4, updated: 1, ingested_at: "2026-12-01 06:00:00+00:00", place: null}
     expect:
       rows:
         - {event_id: e1, region_raw: CA}
