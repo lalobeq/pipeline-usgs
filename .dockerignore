@@ -1,0 +1,11 @@
+.git
+.venv
+data
+logs
+initial-prompt.md
+dbt/target
+dbt/logs
+dbt/.user.yml
+**/__pycache__
+.pytest_cache
+.ruff_cache

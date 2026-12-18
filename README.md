@@ -19,10 +19,31 @@ core of this project is loading those late updates incrementally and idempotentl
 | --- | --- | --- |
 | 1 | Ingestion: API client, watermark, idempotent Parquet raw layer, CLI | Done |
 | 2 | dbt on DuckDB: staging, marts, tests | Done |
-| 3 | Airflow orchestration, backfill | Next |
-| 4 | Evidence dashboard, CI, docs | Planned |
+| 3 | Airflow orchestration, backfill | Done |
+| 4 | Evidence dashboard, CI, docs | Next |
 
 ## Quick start
+
+Two ways to run it: daily on Airflow (below), or by hand with the CLI. Both use `./data`; do not
+run them at the same time.
+
+### On Airflow (Docker)
+
+Requires Docker with at least 4 GB of memory (8 GB recommended).
+
+```sh
+docker compose build
+docker compose up airflow-init        # database, admin user, usgs_storage pool
+docker compose up -d                  # UI at http://localhost:8080 (airflow / airflow)
+docker compose exec airflow-scheduler airflow dags unpause usgs_daily
+docker compose exec airflow-scheduler airflow backfill create \
+    --dag-id usgs_daily --from-date 2026-09-01 --to-date <yesterday> --max-active-runs 1
+```
+
+The DAG runs daily from then on. `docker compose down` stops it; add `-v` to also delete the
+Airflow database and logs (the pipeline's data in `./data` stays).
+
+### By hand
 
 Requires [uv](https://docs.astral.sh/uv/).
 
@@ -60,6 +81,27 @@ names and types, the full original feature in `feature_json`, and `ingested_at` 
   the API's 20,000-result limit without offset paging.
 - Versions already in raw are skipped; files are written atomically; state is saved after data.
 
+## How orchestration works
+
+```text
+extract  >>  check_raw_freshness  >>  transform
+```
+
+| Task | Command | Retries |
+| --- | --- | --- |
+| `extract` | `usgs-ingest incremental`; in backfill runs, `usgs-ingest backfill` for the run's day | 3 (5, 10, 20 min) |
+| `check_raw_freshness` | `dbt source freshness` | 0 |
+| `transform` | `dbt build` | 1 |
+
+- Each task runs one command of the pipeline, installed in its own virtualenv in the image; tasks
+  share only files in `./data`. Every task is idempotent and can be cleared and re-run.
+- `catchup` is off: the watermark already recovers missed days in the next run.
+- Every task uses the one-slot pool `usgs_storage`, so a backfill never writes at the same time as
+  a scheduled run.
+- `usgs-ingest` exit codes: 0 ok, 1 failed, 3 nothing ingested yet (the DAG skips `extract`).
+- The schedule is `CronDataIntervalTimetable("@daily")`: in Airflow 3, `schedule="@daily"` gives
+  runs a zero-length data interval, which would leave backfill runs without a day to load.
+
 ## How the transformation works
 
 dbt runs from `dbt/` (the raw path is resolved from the working directory); set `USGS_DATA_DIR`
@@ -90,6 +132,8 @@ Details and trade-offs are in the decision records:
 - [0006 Staging: one row per event, flags instead of filters](docs/decisions/0006-staging-current-event-rules.md)
 - [0007 Incremental merge for fct_earthquakes](docs/decisions/0007-incremental-fct-merge.md)
 - [0008 Regions and the Mexico view](docs/decisions/0008-regions-and-mexico.md)
+- [0009 Airflow with LocalExecutor; pipeline in its own virtualenv](docs/decisions/0009-airflow-local-executor-and-image.md)
+- [0010 A thin daily DAG; backfill runs extract their origin window](docs/decisions/0010-dag-design-and-backfill.md)
 
 ## USGS API behaviour worth knowing
 
@@ -116,6 +160,9 @@ Checked against the live service (API 2.9.0) in December 2026:
 uv run ruff check . && uv run ruff format --check .
 uv run pytest                 # all tests, including dbt end to end (~10 s)
 uv run pytest -m "not dbt"    # Python tests only
+# DAG integrity tests need Airflow, so they run in the image:
+docker compose run --rm airflow-cli bash -c \
+    "pip install -q pytest && python -m pytest -q /opt/airflow/tests"
 ```
 
 Tests never call the network: they use an in-memory fake of the API that reproduces the

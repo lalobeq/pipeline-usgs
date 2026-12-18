@@ -31,7 +31,11 @@ log = logging.getLogger(__name__)
 
 
 class MissingStateError(RuntimeError):
-    """An incremental run needs the state that a backfill creates."""
+    """The raw layer has data but the ingestion state is gone: a broken installation."""
+
+
+class NotInitializedError(RuntimeError):
+    """Nothing has been ingested yet: an incremental run needs a backfill first."""
 
 
 class ScopeGapError(ValueError):
@@ -92,11 +96,20 @@ def run_incremental(
     """Load every event version updated since the watermark (minus `lookback`).
 
     `updated_after` replaces the stored watermark for this run, as-is, for manual recovery.
+
+    Without state, raises NotInitializedError if the raw layer is empty (a new installation:
+    nothing to do until a backfill runs) and MissingStateError if it has data (the state was
+    lost, which must not pass silently).
     """
     state = load_state(data_dir / STATE_FILE)
     if state is None:
-        raise MissingStateError(
-            f"No ingestion state at {data_dir / STATE_FILE}. "
+        if any((data_dir / RAW_SUBDIR).glob("ingestion_date=*/*.parquet")):
+            raise MissingStateError(
+                f"The raw layer has data but {data_dir / STATE_FILE} is missing. Restore the "
+                "state file, or run `usgs-ingest backfill` over the loaded range to recreate it."
+            )
+        raise NotInitializedError(
+            f"Nothing ingested yet in {data_dir}. "
             "Run `usgs-ingest backfill` first to load history and create the watermark."
         )
     run_started_at = run_started_at or datetime.now(UTC)
