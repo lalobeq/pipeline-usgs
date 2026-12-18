@@ -12,6 +12,7 @@ from ingest.pipeline import (
     RAW_SUBDIR,
     STATE_FILE,
     MissingStateError,
+    NotInitializedError,
     ScopeGapError,
     run_backfill,
     run_incremental,
@@ -94,8 +95,18 @@ class TestBackfill:
 
 
 class TestIncremental:
-    def test_requires_state_from_a_backfill(self, client: UsgsClient, tmp_path: Path):
-        with pytest.raises(MissingStateError, match="backfill"):
+    def test_without_any_data_it_is_not_initialized(self, client: UsgsClient, tmp_path: Path):
+        with pytest.raises(NotInitializedError, match="backfill"):
+            run_incremental(client, tmp_path)
+
+    def test_raw_data_without_state_is_a_broken_installation(
+        self, client: UsgsClient, fake_usgs: FakeUsgs, tmp_path: Path
+    ):
+        fake_usgs.features = [make_feature("us1", time="2026-10-15T12:00:00")]
+        backfill_september_to_december(client, tmp_path)
+        (tmp_path / STATE_FILE).unlink()
+
+        with pytest.raises(MissingStateError, match="state file"):
             run_incremental(client, tmp_path)
 
     def test_fetches_updates_since_watermark_minus_lookback_for_whole_scope(

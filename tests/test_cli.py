@@ -44,13 +44,23 @@ def test_backfill_then_incremental(fake_api: FakeUsgs, tmp_path: Path):
     assert len(raw_files(tmp_path)) == 2
 
 
-def test_incremental_without_state_exits_with_error(
+def test_incremental_before_any_backfill_exits_not_initialized(
     fake_api: FakeUsgs, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
-    caplog.set_level(logging.ERROR)
+    caplog.set_level(logging.WARNING)
 
-    assert cli.main(["--data-dir", str(tmp_path), "incremental"]) == 1
+    assert cli.main(["--data-dir", str(tmp_path), "incremental"]) == cli.EXIT_NOT_INITIALIZED == 3
     assert "backfill" in caplog.text
+
+
+def test_incremental_with_raw_data_but_no_state_fails(fake_api: FakeUsgs, tmp_path: Path):
+    fake_api.features = [make_feature("us1", time="2026-12-01T10:00:00")]
+    cli.main(
+        ["--data-dir", str(tmp_path), "backfill", "--start", "2026-12-01", "--end", "2026-12-02"]
+    )
+    (tmp_path / STATE_FILE).unlink()
+
+    assert cli.main(["--data-dir", str(tmp_path), "incremental"]) == cli.EXIT_FAILED == 1
 
 
 def test_rejects_start_after_end(tmp_path: Path):

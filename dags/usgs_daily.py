@@ -28,6 +28,9 @@ from airflow.timetables.interval import CronDataIntervalTimetable
 PIPELINE_BIN = "/opt/pipeline/.venv/bin"
 DBT_PROJECT_DIR = "/opt/pipeline/dbt"
 STORAGE_POOL = "usgs_storage"
+# Mirrors ingest.cli.EXIT_NOT_INITIALIZED; the DAG cannot import the pipeline package, which
+# lives in a separate virtualenv.
+EXIT_NOT_INITIALIZED = 3
 
 # USGS_DATA_DIR is set in docker-compose.yml; dbt reads it too.
 EXTRACT_COMMAND = (
@@ -68,6 +71,10 @@ with DAG(
         retries=3,
         retry_exponential_backoff=2.0,
         max_retry_delay=timedelta(minutes=30),
+        # usgs-ingest exits 3 when nothing has been ingested yet (a new installation: the
+        # scheduled run created on unpause runs before the backfill has loaded anything).
+        # Skip instead of failing; raw data without state still exits 1 and fails.
+        skip_on_exit_code=EXIT_NOT_INITIALIZED,
         doc_md="Writes new event versions to the raw layer and advances the watermark.",
     )
 

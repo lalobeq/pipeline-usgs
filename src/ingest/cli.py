@@ -14,6 +14,7 @@ from ingest.client import UsgsApiError, UsgsClient
 from ingest.pipeline import (
     DEFAULT_LOOKBACK,
     MissingStateError,
+    NotInitializedError,
     ScopeGapError,
     run_backfill,
     run_incremental,
@@ -21,6 +22,12 @@ from ingest.pipeline import (
 from ingest.raw_writer import SchemaError
 
 log = logging.getLogger("ingest")
+
+# Exit codes are the contract with whatever runs the CLI (Airflow skips on EXIT_NOT_INITIALIZED).
+# argparse uses 2 for invalid arguments.
+EXIT_OK = 0
+EXIT_FAILED = 1
+EXIT_NOT_INITIALIZED = 3
 
 
 def parse_utc(value: str) -> datetime:
@@ -93,7 +100,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         httpx.TransportError,
     ) as exc:
         log.error("%s failed: %s", args.command, exc)
-        return 1
+        return EXIT_FAILED
+    except NotInitializedError as exc:
+        log.warning("%s skipped: %s", args.command, exc)
+        return EXIT_NOT_INITIALIZED
 
     log.info(
         "%s done: received=%d written=%d file=%s watermark=%s origin_start=%s",
@@ -104,4 +114,4 @@ def main(argv: Sequence[str] | None = None) -> int:
         summary.state.watermark.isoformat(),
         summary.state.origin_start.isoformat(),
     )
-    return 0
+    return EXIT_OK

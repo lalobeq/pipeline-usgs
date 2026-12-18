@@ -91,6 +91,11 @@ def test_retries_match_what_each_failure_needs(dag):
     assert all(task.execution_timeout == timedelta(minutes=30) for task in dag.tasks)
 
 
+def test_extract_is_skipped_when_nothing_has_been_ingested_yet(dag):
+    skip_codes = dag.get_task("extract").skip_on_exit_code
+    assert 3 in (skip_codes if isinstance(skip_codes, list | tuple | set) else [skip_codes])
+
+
 def test_backfill_runs_extract_their_origin_window(module):
     command = render_extract(module, "backfill")
 
