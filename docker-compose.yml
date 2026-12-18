@@ -1,0 +1,154 @@
+# Local Airflow for the USGS pipeline, adapted from the official Airflow 3.4.1 docker-compose.yaml
+# (https://airflow.apache.org/docs/apache-airflow/3.4.1/docker-compose.yaml).
+#
+# Changes from the official file:
+# - LocalExecutor instead of CeleryExecutor: the scheduler runs tasks as subprocesses, so Redis,
+#   the Celery worker and Flower are gone. The triggerer is gone too: no deferrable operators.
+# - The image is built from ./Dockerfile (pipeline installed in its own virtualenv).
+# - ./data is shared with the host CLI at /opt/pipeline/data (raw Parquet, state, warehouse).
+# - Example DAGs are off; airflow-init also creates the usgs_storage pool.
+#
+# Usage:
+#   docker compose build
+#   docker compose up airflow-init
+#   docker compose up -d            # UI at http://localhost:8080 (airflow / airflow)
+#   docker compose run --rm airflow-cli airflow dags list
+
+x-airflow-common:
+  &airflow-common
+  build: .
+  image: pipeline-usgs-airflow:local
+  environment:
+    &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${FERNET_KEY:-}
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow-apiserver:8080/execution/"
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW__API_AUTH__JWT_SECRET:-airflow_jwt_secret}
+    AIRFLOW__API_AUTH__JWT_ISSUER: ${AIRFLOW__API_AUTH__JWT_ISSUER:-airflow}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # Read by the DAG's tasks (usgs-ingest --data-dir, dbt profile and raw source).
+    USGS_DATA_DIR: /opt/pipeline/data
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./data:/opt/pipeline/data
+    - airflow-logs:/opt/airflow/logs
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        one_meg=1048576
+        mem_available=$$(($$(getconf _PHYS_PAGES) * $$(getconf PAGE_SIZE) / one_meg))
+        if (( mem_available < 4000 )); then
+          echo "WARNING: Airflow needs at least 4 GB of memory for Docker; found $${mem_available} MB."
+        fi
+        mkdir -v -p /opt/airflow/{logs,dags} /opt/pipeline/data
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs /opt/pipeline/data
+        /entrypoint airflow version
+        # One slot: tasks that write the raw layer, the state file or the warehouse never run
+        # at the same time, even when a backfill runs next to a scheduled run.
+        /entrypoint airflow pools set usgs_storage 1 \
+          "Serializes tasks that write raw Parquet, ingestion state or the DuckDB warehouse"
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME:-airflow}
+      _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD:-airflow}
+    user: "0:0"
+
+  airflow-cli:
+    <<: *airflow-common
+    profiles:
+      - debug
+    environment:
+      <<: *airflow-common-env
+      CONNECTION_CHECK_MAX_COUNT: "0"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./data:/opt/pipeline/data
+      - ./tests/dags:/opt/airflow/tests
+      - airflow-logs:/opt/airflow/logs
+    # Workaround for entrypoint issue. See: https://github.com/apache/airflow/issues/16252
+    command:
+      - bash
+      - -c
+      - airflow
+
+volumes:
+  postgres-db-volume:
+  airflow-logs:
