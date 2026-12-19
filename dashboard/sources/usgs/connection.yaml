@@ -1,0 +1,7 @@
+# The warehouse built by dbt. Evidence opens it read-only.
+# The path is relative to this folder (dashboard/sources/usgs), so it points at the repo's
+# data/warehouse.duckdb. Override it with EVIDENCE_SOURCE__usgs__filename (also relative).
+name: usgs
+type: duckdb
+options:
+  filename: ../../../data/warehouse.duckdb
