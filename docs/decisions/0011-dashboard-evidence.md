@@ -62,8 +62,9 @@ Tested against this project's warehouse:
 - The framework gets no more fixes. The lockfile freezes a working set; when it breaks, the
   dashboard is one folder that nothing else depends on, and moving it to Streamlit or the new
   Evidence does not touch the pipeline.
-- `node_modules` is about 740 MB, and the build is about 86 MB, mostly the DuckDB-WASM
-  binaries. The dashboard is excluded from the Docker build context.
+- `node_modules` is about 740 MB. The build is about 160 MB: two DuckDB-WASM binaries (about
+  74 MB) and the page query results that the build runs ahead of time (about 67 MB). The
+  dashboard is excluded from the Docker build context.
 - Renaming or dropping a mart column that a source query uses breaks the dashboard. The CI
   does not build it yet; the exposure documents the dependency, and `npm run sources &&
   npm run build:strict` checks it.
