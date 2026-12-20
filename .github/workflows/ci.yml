@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.16" # same as the Dockerfile
+
+# Third-party actions are pinned to a commit SHA, not a movable tag.
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --locked --only-group dev
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+
+  test:
+    name: Tests (pytest, dbt build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --locked
+      - name: pytest (unit tests and dbt end-to-end tests)
+        run: uv run --no-sync pytest
+      - name: dbt build on a sample of real raw data
+        # tests/fixtures/data holds every version of 284 real events, chosen to cover each
+        # case the models handle (see tests/fixtures/make_raw_sample.py). No network access.
+        # Source freshness is not checked: the sample is old on purpose.
+        env:
+          USGS_DATA_DIR: ${{ runner.temp }}/data
+        run: |
+          cp -R tests/fixtures/data "$USGS_DATA_DIR"
+          cd dbt
+          uv run --no-sync dbt build
+
+  dag:
+    name: DAG tests in the Airflow image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build --tag pipeline-usgs-airflow:ci .
+      - name: Run the DAG tests inside it
+        run: >
+          docker run --rm
+          --env PIP_DISABLE_PIP_VERSION_CHECK=1
+          --volume "$PWD/dags:/opt/airflow/dags:ro"
+          --volume "$PWD/tests/dags:/opt/airflow/tests:ro"
+          pipeline-usgs-airflow:ci
+          bash -c "pip install --quiet pytest==9.2.0
+          && python -m pytest -q -p no:cacheprovider /opt/airflow/tests"

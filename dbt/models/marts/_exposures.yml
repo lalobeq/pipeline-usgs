@@ -1,0 +1,18 @@
+version: 2
+
+exposures:
+  - name: earthquake_dashboard
+    label: Earthquake dashboard
+    type: dashboard
+    maturity: medium
+    description: >
+      Evidence dashboard in dashboard/ (worldwide activity and a Mexico page). It reads only
+      these marts, through the queries in dashboard/sources/usgs. Renaming or dropping one of
+      their columns breaks it: run `npm run sources && npm run build:strict` in dashboard/
+      after changing them.
+    depends_on:
+      - ref('fct_earthquakes')
+      - ref('mart_daily_activity')
+      - ref('mx_earthquakes')
+    owner:
+      name: pipeline-usgs

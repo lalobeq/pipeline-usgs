@@ -79,9 +79,10 @@ extract  >>  check_raw_freshness  >>  transform
   starts before anything is loaded skips its tasks. The first time, the backfill's first day ran
   first and created the state.
 - **The first incremental run after the first backfilled day** fetches everything updated since
-  the end of that day, which in practice is the whole range. In the first live run it loaded
-  40,940 events in one task, and the remaining backfill days wrote almost nothing, because the raw
-  deduplication had already seen their versions.
+  the end of that day, which in practice is the whole range. In the first live run the first
+  backfilled day wrote 394 event versions and the incremental run after it wrote 40,546. Of the
+  remaining 106 backfill days, 99 wrote nothing and 7 wrote 1 to 4 versions each, because the raw
+  deduplication had already seen almost all of their versions.
 - Deterministic failures (a schema violation) spend their retries before failing. That costs
   minutes and loses no data, because the watermark only advances after a successful write.
 - The pool serializes only Airflow tasks: running the host CLI while Airflow runs is not
